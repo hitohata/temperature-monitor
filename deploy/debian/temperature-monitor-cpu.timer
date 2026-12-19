@@ -1,5 +1,5 @@
 [Unit]
-Description=Run temperature monitor every five minutes
+Description=Run CPU temperature monitor every five minutes
 
 [Timer]
 OnBootSec=1min

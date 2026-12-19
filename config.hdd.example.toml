@@ -1,5 +1,5 @@
 [mqtt]
-host = "192.168.50.2"
+host = "mqtt.example.local"
 # port = 1883                # TLS enabled: defaults to 8883
 # username = "temperature-monitor"
 # password_file = "/etc/temperature-monitor/mqtt-password"
@@ -16,12 +16,11 @@ host = "192.168.50.2"
 # name = "NAS"               # defaults to hostname
 
 [sensors]
-cpu = true
 # hwmon_dir = "/sys/class/hwmon"
 # disk_by_id_dir = "/dev/disk/by-id"
 # block_dir = "/sys/class/block"
 
 # Repeat for each whole disk.
-# [[sensors.disks]]
-# id = "ata-EXAMPLE_SERIAL"
-# name = "Data HDD"
+[[sensors.disks]]
+id = "ata-EXAMPLE_SERIAL"
+name = "Data HDD"

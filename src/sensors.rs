@@ -1,4 +1,4 @@
-use crate::config::{Disk, Sensors};
+use crate::config::{CpuSensors, Disk, DiskSensors};
 use anyhow::{bail, Context, Result};
 use std::{fs, path::Path};
 
@@ -8,24 +8,20 @@ pub struct Reading {
     pub temperature: f64,
 }
 
-pub fn collect(config: &Sensors) -> Vec<Reading> {
+pub fn collect_cpu(config: &CpuSensors) -> Result<Vec<Reading>> {
+    cpu(&config.hwmon_dir)
+}
+
+pub fn collect_disks(config: &DiskSensors) -> Result<Vec<Reading>> {
+    config.validate()?;
     let mut readings = Vec::new();
-    if config.cpu {
-        match cpu(&config.hwmon_dir) {
-            Ok(sensors) if sensors.is_empty() => {
-                eprintln!("WARN: no readable CPU temperature sensors")
-            }
-            Ok(sensors) => readings.extend(sensors),
-            Err(error) => eprintln!("WARN: CPU: {error:#}"),
-        }
-    }
     for disk in &config.disks {
         match disk_temperature(config, disk) {
             Ok(reading) => readings.push(reading),
             Err(error) => eprintln!("WARN: disk {}: {error:#}", disk.id),
         }
     }
-    readings
+    Ok(readings)
 }
 
 fn cpu(root: &Path) -> Result<Vec<Reading>> {
@@ -107,7 +103,7 @@ fn cpu_chip(path: &Path) -> Result<Vec<Reading>> {
     Ok(readings)
 }
 
-fn disk_temperature(config: &Sensors, disk: &Disk) -> Result<Reading> {
+fn disk_temperature(config: &DiskSensors, disk: &Disk) -> Result<Reading> {
     let path = config.disk_by_id_dir.join(&disk.id);
     let device = path
         .canonicalize()
@@ -212,12 +208,11 @@ mod tests {
     #[test]
     fn disk_temperatures_match_physical_devices() {
         let root = test_root();
-        let mut config = Sensors {
-            cpu: false,
+        let mut config = DiskSensors {
             hwmon_dir: root.join("hwmon"),
             disk_by_id_dir: root.join("by-id"),
             block_dir: root.join("block"),
-            ..Sensors::default()
+            ..DiskSensors::default()
         };
         fs::create_dir_all(&config.hwmon_dir).unwrap();
         fs::create_dir_all(&config.disk_by_id_dir).unwrap();
@@ -247,13 +242,13 @@ mod tests {
                 name: None,
             });
         }
-        let original = collect(&config);
+        let original = collect_disks(&config).unwrap();
         fs::rename(
             config.hwmon_dir.join("hwmon7"),
             config.hwmon_dir.join("hwmon9"),
         )
         .unwrap();
-        let renumbered = collect(&config);
+        let renumbered = collect_disks(&config).unwrap();
         fs::write(config.block_dir.join("sda/partition"), "1").unwrap();
         assert!(disk_temperature(&config, &config.disks[0]).is_err());
         fs::remove_dir_all(root).unwrap();

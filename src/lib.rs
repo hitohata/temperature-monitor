@@ -3,10 +3,22 @@ mod mqtt;
 mod sensors;
 
 use anyhow::{bail, Context, Result};
+use serde::de::DeserializeOwned;
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
-fn main() -> ExitCode {
-    match run() {
+pub fn cpu_main() -> ExitCode {
+    main("cpu", sensors::collect_cpu)
+}
+
+pub fn hdd_main() -> ExitCode {
+    main("hdd", sensors::collect_disks)
+}
+
+fn main<S: DeserializeOwned + Default>(
+    kind: &str,
+    collect: fn(&S) -> Result<Vec<sensors::Reading>>,
+) -> ExitCode {
+    match run(kind, collect) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("ERROR: {error:#}");
@@ -15,16 +27,19 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<()> {
+fn run<S: DeserializeOwned + Default>(
+    kind: &str,
+    collect: fn(&S) -> Result<Vec<sensors::Reading>>,
+) -> Result<()> {
     let mut args = env::args_os().skip(1);
     let config_path = match args.next() {
-        None => PathBuf::from("/etc/temperature-monitor/config.toml"),
+        None => PathBuf::from(format!("/etc/temperature-monitor/{kind}.toml")),
         Some(arg) if arg == "--help" || arg == "-h" => {
-            println!("Usage: temperature-monitor [--config PATH]\nCollect Linux temperatures and publish them using MQTT Discovery.");
+            println!("Usage: temperature-monitor-{kind} [--config PATH]\nCollect {kind} temperatures and publish them using MQTT Discovery.");
             return Ok(());
         }
         Some(arg) if arg == "--version" => {
-            println!("temperature-monitor {}", env!("CARGO_PKG_VERSION"));
+            println!("temperature-monitor-{kind} {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Some(arg) if arg == "--config" => {
@@ -35,7 +50,7 @@ fn run() -> Result<()> {
     if args.next().is_some() {
         bail!("unexpected argument; see --help");
     }
-    let config = config::Config::load(&config_path)?;
+    let config = config::Config::<S>::load(&config_path)?;
     let machine_id = match config.machine.id {
         Some(id) => id,
         None => fs::read_to_string("/etc/machine-id")
@@ -53,9 +68,9 @@ fn run() -> Result<()> {
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| machine_id.clone())
     });
-    let readings = sensors::collect(&config.sensors);
+    let readings = collect(&config.sensors)?;
     if readings.is_empty() {
         bail!("no temperature readings available");
     }
-    mqtt::publish(&config.mqtt, &machine_id, &machine_name, &readings)
+    mqtt::publish(&config.mqtt, &machine_id, &machine_name, kind, &readings)
 }

@@ -1,70 +1,73 @@
 # temperature-monitor
 
-A Rust CLI that publishes Linux CPU and disk temperatures to Home Assistant via MQTT Discovery.
+Independent one-shot Rust CLIs publish Linux temperatures to Home Assistant via MQTT Discovery.
 
-- Intel `coretemp` and AMD `k10temp` via sysfs
-- SATA HDD/SSD and NVMe temperatures via sysfs
-- MQTT authentication, TLS, and stable sensor IDs
-- One-shot execution with a five-minute systemd timer
+- `temperature-monitor-hdd`: SATA HDD/SSD and NVMe via sysfs
+- `temperature-monitor-cpu`: Intel `coretemp` and AMD `k10temp` via sysfs
 
-## Build
+Each monitor has its own TOML configuration and systemd timer (five minutes by default).
+
+## Build and distribute (RPi)
+
+On a 64-bit Raspberry Pi with Nix, build the HDD archive and copy it over the LAN:
 
 ```sh
-nix build
+nix build .#hdd-dist
+scp result/*.tar.gz user@omv-host:/tmp/
 ```
 
-The static binary in `result/bin/temperature-monitor` needs no additional runtime packages (x86_64 or aarch64). For development, use `nix develop` and `cargo test --locked`.
+Use `.#cpu-dist` for CPU monitoring. Builds target the local architecture by default. Explicit targets include `.#hdd-aarch64-linux-dist` and `.#hdd-x86_64-linux-dist` (cross-buildable).
+
+Archives contain static binaries, example configuration, and systemd units. No runtime packages or public hosting are required. Keep actual MQTT settings on the monitored machine.
+
+## OpenMediaVault / Debian
+
+On the target machine, extract the archive and install the HDD monitor:
+
+```sh
+mkdir -p /tmp/temperature-monitor-hdd
+tar -xzf /tmp/temperature-monitor-hdd-aarch64-linux.tar.gz -C /tmp/temperature-monitor-hdd
+cd /tmp/temperature-monitor-hdd
+sudo install -m 0755 temperature-monitor-hdd /usr/local/bin/
+sudo install -d -m 0700 /etc/temperature-monitor
+sudo install -m 0600 config.hdd.example.toml /etc/temperature-monitor/hdd.toml
+sudoedit /etc/temperature-monitor/hdd.toml
+sudo install -m 0644 drivetemp.conf /etc/modules-load.d/
+sudo modprobe drivetemp
+sudo install -m 0644 temperature-monitor-hdd.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now temperature-monitor-hdd.timer
+```
+
+For CPU monitoring, use the CPU archive and `cpu.toml` without the drivetemp steps. For other architectures, use the matching archive.
 
 ## Configuration
 
-Copy [config.example.toml](config.example.toml) to `/etc/temperature-monitor/config.toml` and edit the MQTT settings. Select whole disks from `ls /dev/disk/by-id/`.
-
-- Machine ID and name default to `/etc/machine-id` and hostname. Override the ID if machine IDs are duplicated.
-- Enable `mqtt.tls` for TLS (default port 8883). Set `mqtt.ca_file` for a private CA.
-- Keep the configuration and password file readable only by root.
-- Disk temperatures require kernel [drivetemp](https://docs.kernel.org/hwmon/drivetemp.html) (SATA) or NVMe hwmon support. Devices without these sensors, including some USB/RAID disks, are skipped.
-- Remove obsolete `smartctl` and `device_type` configuration entries.
-
-## Debian / OpenMediaVault
-
-Copy the built binary and deployment files to the target machine.
-
-```sh
-sudo install -m 0755 result/bin/temperature-monitor /usr/local/bin/temperature-monitor
-sudo install -d -m 0700 /etc/temperature-monitor
-sudo install -m 0600 config.example.toml /etc/temperature-monitor/config.toml
-sudoedit /etc/temperature-monitor/config.toml
-sudo install -m 0644 deploy/debian/drivetemp.conf /etc/modules-load.d/
-sudo modprobe drivetemp
-sudo install -m 0644 deploy/debian/temperature-monitor.{service,timer} /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now temperature-monitor.timer
-```
+- Set MQTT host, credentials and TLS in the respective example TOML file.
+- Select whole disks from `ls /dev/disk/by-id/` in `hdd.toml`.
+- Machine ID and name default to `/etc/machine-id` and hostname. Use the same machine ID for both monitors.
+- SATA needs kernel [drivetemp](https://docs.kernel.org/hwmon/drivetemp.html). NVMe needs hwmon support. Devices without these sensors are skipped.
 
 ## NixOS
 
-Add the flake input and include `temperature-monitor.nixosModules.default` in the system modules.
+Include this flake's `nixosModules.default` in the system modules. Create the runtime TOML files outside the Nix store.
 
 ```nix
-inputs.temperature-monitor.url = "github:hitohata/temperature-monitor";
+services.temperature-monitor = {
+  hdd.enable = true;
+  # cpu.enable = true;
+  # hdd.interval = "5min";
+};
 ```
-
-```nix
-services.temperature-monitor.enable = true;
-```
-
-Create the configuration and password file outside the Nix store, then rebuild. The module loads `drivetemp` at boot.
 
 ## Operation
 
 ```sh
-sudo systemctl start temperature-monitor.service
-sudo journalctl -u temperature-monitor.service -n 50
-systemctl list-timers temperature-monitor.timer
+sudo systemctl start temperature-monitor-hdd.service
+sudo journalctl -u temperature-monitor-hdd.service -n 50
+systemctl list-timers 'temperature-monitor-*'
 ```
 
-Enable Home Assistant's MQTT integration. Allow publication to `homeassistant/sensor/+/+/config` and `temperature-monitor/+/+/state` in the broker ACL.
+Enable the MQTT integration in Home Assistant. Discovery and state topics default to `homeassistant/sensor/+/+/config` and `temperature-monitor/+/+/state`. Temperature values expire after 15 minutes by default.
 
-Discovery is retained. Temperature values expire after 15 minutes by default. Failed sensors are skipped, and a run fails if no temperatures are available or MQTT delivery fails. Removing a sensor requires clearing its retained Discovery message.
-
-The services run as root to read the protected configuration.
+For development, use `nix develop` and `cargo test --locked`.

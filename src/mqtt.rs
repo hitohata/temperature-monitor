@@ -16,11 +16,12 @@ pub fn publish(
     config: &Mqtt,
     machine_id: &str,
     machine_name: &str,
+    kind: &str,
     readings: &[Reading],
 ) -> Result<()> {
     let machine_id = format!("temperature-monitor-{}", stable_id(machine_id));
     let mut options = MqttOptions::new(
-        &machine_id,
+        format!("{machine_id}-{kind}"),
         &config.host,
         config.port.unwrap_or(if config.tls { 8883 } else { 1883 }),
     );

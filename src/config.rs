@@ -1,15 +1,18 @@
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize};
 use std::{collections::HashSet, fs, path::PathBuf};
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Config {
+#[serde(
+    deny_unknown_fields,
+    bound(deserialize = "S: Deserialize<'de> + Default")
+)]
+pub struct Config<S> {
     pub mqtt: Mqtt,
     #[serde(default)]
     pub machine: Machine,
     #[serde(default)]
-    pub sensors: Sensors,
+    pub sensors: S,
 }
 
 #[derive(Deserialize, Default)]
@@ -42,8 +45,21 @@ pub struct Mqtt {
 
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Sensors {
-    pub cpu: bool,
+pub struct CpuSensors {
+    pub hwmon_dir: PathBuf,
+}
+
+impl Default for CpuSensors {
+    fn default() -> Self {
+        Self {
+            hwmon_dir: "/sys/class/hwmon".into(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DiskSensors {
     pub disks: Vec<Disk>,
     pub hwmon_dir: PathBuf,
     pub disk_by_id_dir: PathBuf,
@@ -57,10 +73,9 @@ pub struct Disk {
     pub name: Option<String>,
 }
 
-impl Default for Sensors {
+impl Default for DiskSensors {
     fn default() -> Self {
         Self {
-            cpu: true,
             disks: Vec::new(),
             hwmon_dir: "/sys/class/hwmon".into(),
             disk_by_id_dir: "/dev/disk/by-id".into(),
@@ -82,7 +97,7 @@ fn timeout() -> u64 {
     30
 }
 
-impl Config {
+impl<S: DeserializeOwned + Default> Config<S> {
     pub fn load(path: &std::path::Path) -> Result<Self> {
         let contents =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -126,8 +141,14 @@ impl Config {
                 bail!("machine id/name must not be empty");
             }
         }
+        Ok(())
+    }
+}
+
+impl DiskSensors {
+    pub fn validate(&self) -> Result<()> {
         let mut ids = HashSet::new();
-        for disk in &self.sensors.disks {
+        for disk in &self.disks {
             if disk.id.is_empty()
                 || disk.id.starts_with('.')
                 || disk.id.contains(['/', '\0'])
@@ -136,8 +157,8 @@ impl Config {
                 bail!("disk IDs must be unique basenames from /dev/disk/by-id");
             }
         }
-        if !self.sensors.cpu && self.sensors.disks.is_empty() {
-            bail!("no sensors configured");
+        if self.disks.is_empty() {
+            bail!("no disks configured");
         }
         Ok(())
     }
@@ -149,19 +170,27 @@ mod tests {
 
     #[test]
     fn example_configuration_is_valid() {
-        let config: Config = toml::from_str(include_str!("../config.example.toml")).unwrap();
-        config.validate().unwrap();
-        assert!(config.sensors.cpu);
-        assert_eq!(config.mqtt.expire_after, 900);
+        let cpu: Config<CpuSensors> =
+            toml::from_str(include_str!("../config.cpu.example.toml")).unwrap();
+        cpu.validate().unwrap();
+        let hdd: Config<DiskSensors> =
+            toml::from_str(include_str!("../config.hdd.example.toml")).unwrap();
+        hdd.validate().unwrap();
+        hdd.sensors.validate().unwrap();
+        assert_eq!(cpu.mqtt.expire_after, 900);
+        assert!(
+            toml::from_str::<Config<CpuSensors>>(include_str!("../config.hdd.example.toml"))
+                .is_err()
+        );
     }
 
     #[test]
     fn rejects_duplicate_and_non_stable_disk_paths() {
         for id in ["ata-disk", "/dev/sda"] {
-            let config: Config = toml::from_str(&format!(
+            let config: Config<DiskSensors> = toml::from_str(&format!(
                 "[mqtt]\nhost='localhost'\n[[sensors.disks]]\nid='ata-disk'\n[[sensors.disks]]\nid='{id}'"
             )).unwrap();
-            assert!(config.validate().is_err());
+            assert!(config.sensors.validate().is_err());
         }
     }
 }
