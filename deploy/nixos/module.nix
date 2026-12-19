@@ -17,11 +17,11 @@ in {
     };
   };
   config = lib.mkIf cfg.enable {
+    boot.kernelModules = [ "drivetemp" ];
     systemd.services.temperature-monitor = {
       description = "Publish Linux temperatures via MQTT";
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
-      path = [ pkgs.smartmontools ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${lib.getExe' cfg.package "temperature-monitor"} --config ${lib.escapeShellArg cfg.configFile}";

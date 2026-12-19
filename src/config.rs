@@ -45,9 +45,9 @@ pub struct Mqtt {
 pub struct Sensors {
     pub cpu: bool,
     pub disks: Vec<Disk>,
-    pub smartctl: PathBuf,
     pub hwmon_dir: PathBuf,
     pub disk_by_id_dir: PathBuf,
+    pub block_dir: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -55,7 +55,6 @@ pub struct Sensors {
 pub struct Disk {
     pub id: String,
     pub name: Option<String>,
-    pub device_type: Option<String>,
 }
 
 impl Default for Sensors {
@@ -63,9 +62,9 @@ impl Default for Sensors {
         Self {
             cpu: true,
             disks: Vec::new(),
-            smartctl: "smartctl".into(),
             hwmon_dir: "/sys/class/hwmon".into(),
             disk_by_id_dir: "/dev/disk/by-id".into(),
+            block_dir: "/sys/class/block".into(),
         }
     }
 }
@@ -135,13 +134,6 @@ impl Config {
                 || !ids.insert(&disk.id)
             {
                 bail!("disk IDs must be unique basenames from /dev/disk/by-id");
-            }
-            if disk
-                .device_type
-                .as_ref()
-                .is_some_and(|kind| kind.trim().is_empty())
-            {
-                bail!("disk device_type must not be empty");
             }
         }
         if !self.sensors.cpu && self.sensors.disks.is_empty() {

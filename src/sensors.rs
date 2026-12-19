@@ -1,7 +1,6 @@
 use crate::config::{Disk, Sensors};
 use anyhow::{bail, Context, Result};
-use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 pub struct Reading {
     pub id: String,
@@ -90,11 +89,7 @@ fn cpu_chip(path: &Path) -> Result<Vec<Reading>> {
                 return Ok(None);
             }
             let input = path.join(format!("temp{index}_input"));
-            let temperature = fs::read_to_string(&input)
-                .with_context(|| format!("reading {}", input.display()))?
-                .trim()
-                .parse::<i64>()? as f64
-                / 1000.0;
+            let temperature = read_temperature(&input)?;
             let id = format!("cpu:{driver}:{}:{label}", device.display());
             let chip = device.file_name().unwrap_or_default().to_string_lossy();
             Ok(Some(Reading {
@@ -113,27 +108,49 @@ fn cpu_chip(path: &Path) -> Result<Vec<Reading>> {
 }
 
 fn disk_temperature(config: &Sensors, disk: &Disk) -> Result<Reading> {
-    let device = config.disk_by_id_dir.join(&disk.id);
-    let mut command = Command::new(&config.smartctl);
-    command.args(["-a", "-j"]);
-    if let Some(kind) = &disk.device_type {
-        command.arg("-d").arg(kind);
+    let path = config.disk_by_id_dir.join(&disk.id);
+    let device = path
+        .canonicalize()
+        .with_context(|| format!("resolving {}", path.display()))?;
+    let block = config
+        .block_dir
+        .join(device.file_name().context("missing block device name")?);
+    if block.join("partition").exists() {
+        bail!("select a whole disk instead of a partition");
     }
-    let output = command
-        .arg(&device)
-        .output()
-        .with_context(|| format!("executing {}", config.smartctl.display()))?;
-    if !output.status.success() {
-        eprintln!("WARN: smartctl {} returned {}", disk.id, output.status);
+    let parent = block
+        .join("device")
+        .canonicalize()
+        .context("resolving physical disk")?;
+    let mut read_error = None;
+    let mut temperature = None;
+    for entry in fs::read_dir(&config.hwmon_dir)? {
+        let Ok(entry) = entry else { continue };
+        let chip = entry.path();
+        let Ok(name) = fs::read_to_string(chip.join("name")) else {
+            continue;
+        };
+        if !matches!(name.trim(), "drivetemp" | "nvme") {
+            continue;
+        }
+        if chip.join("device").canonicalize().ok().as_ref() != Some(&parent) {
+            continue;
+        }
+        match read_temperature(&chip.join("temp1_input")) {
+            Ok(value) => {
+                temperature = Some(value);
+                break;
+            }
+            Err(error) => read_error = Some(error),
+        }
     }
-    let json: Value = serde_json::from_slice(&output.stdout).context("parsing smartctl JSON")?;
-    if output.status.code().is_none_or(|code| code & 0b11 != 0) {
-        bail!("smartctl could not open or identify device");
-    }
-    let temperature = json
-        .pointer("/temperature/current")
-        .and_then(Value::as_f64)
-        .context("SMART temperature unavailable")?;
+    let temperature = match (temperature, read_error) {
+        (Some(value), _) => value,
+        (None, Some(error)) => return Err(error),
+        (None, None) => {
+            bail!("disk temperature unavailable (check drivetemp or NVMe hwmon support)")
+        }
+    };
     Ok(Reading {
         id: format!("disk:{}", disk.id),
         name: disk
@@ -144,21 +161,35 @@ fn disk_temperature(config: &Sensors, disk: &Disk) -> Result<Reading> {
     })
 }
 
+fn read_temperature(path: &Path) -> Result<f64> {
+    let value = fs::read_to_string(path)
+        .with_context(|| format!("reading {}", path.display()))?
+        .trim()
+        .parse::<i64>()
+        .with_context(|| format!("parsing {}", path.display()))?;
+    Ok(value as f64 / 1000.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    #[test]
-    fn cpu_ids_survive_hwmon_renumbering_and_missing_inputs() {
-        let root = std::env::temp_dir().join(format!(
+    fn test_root() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
             "temperature-monitor-test-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
-        ));
+        ))
+    }
+
+    #[test]
+    fn cpu_ids_survive_hwmon_renumbering_and_missing_inputs() {
+        let root = test_root();
         let device = root.join("coretemp.0/hwmon");
         let chip = device.join("hwmon0");
         fs::create_dir_all(&chip).unwrap();
@@ -176,5 +207,60 @@ mod tests {
         assert_eq!(renumbered.len(), 1);
         assert_eq!(original[0].id, renumbered[0].id);
         assert_eq!(renumbered[0].temperature, 47.5);
+    }
+
+    #[test]
+    fn disk_temperatures_match_physical_devices() {
+        let root = test_root();
+        let mut config = Sensors {
+            cpu: false,
+            hwmon_dir: root.join("hwmon"),
+            disk_by_id_dir: root.join("by-id"),
+            block_dir: root.join("block"),
+            ..Sensors::default()
+        };
+        fs::create_dir_all(&config.hwmon_dir).unwrap();
+        fs::create_dir_all(&config.disk_by_id_dir).unwrap();
+        fs::create_dir_all(root.join("dev")).unwrap();
+        for (id, node, driver, hwmon, temp) in [
+            ("ata-disk", "sda", "drivetemp", "hwmon7", Some("35400")),
+            ("nvme-disk", "nvme0n1", "nvme", "hwmon2", Some("41200")),
+            ("ata-bad", "sdb", "drivetemp", "hwmon1", None),
+        ] {
+            let device = root.join("devices").join(node);
+            let block = config.block_dir.join(node);
+            let chip = config.hwmon_dir.join(hwmon);
+            let dev = root.join("dev").join(node);
+            fs::create_dir_all(&device).unwrap();
+            fs::create_dir_all(&block).unwrap();
+            fs::create_dir_all(&chip).unwrap();
+            fs::write(&dev, "").unwrap();
+            symlink(dev, config.disk_by_id_dir.join(id)).unwrap();
+            symlink(&device, block.join("device")).unwrap();
+            symlink(&device, chip.join("device")).unwrap();
+            fs::write(chip.join("name"), driver).unwrap();
+            if let Some(temp) = temp {
+                fs::write(chip.join("temp1_input"), temp).unwrap();
+            }
+            config.disks.push(Disk {
+                id: id.into(),
+                name: None,
+            });
+        }
+        let original = collect(&config);
+        fs::rename(
+            config.hwmon_dir.join("hwmon7"),
+            config.hwmon_dir.join("hwmon9"),
+        )
+        .unwrap();
+        let renumbered = collect(&config);
+        fs::write(config.block_dir.join("sda/partition"), "1").unwrap();
+        assert!(disk_temperature(&config, &config.disks[0]).is_err());
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(original.len(), 2);
+        assert_eq!(original[0].temperature, 35.4);
+        assert_eq!(original[1].temperature, 41.2);
+        assert_eq!(original[0].id, renumbered[0].id);
+        assert_eq!(original[1].id, renumbered[1].id);
     }
 }

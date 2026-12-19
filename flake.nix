@@ -23,7 +23,7 @@
         let pkgs = import nixpkgs { inherit system; };
         in {
           default = pkgs.mkShell {
-            packages = with pkgs; [ cargo rustc rustfmt clippy smartmontools mosquitto ];
+            packages = with pkgs; [ cargo rustc rustfmt clippy mosquitto ];
           };
         });
       nixosModules.default = import ./deploy/nixos/module.nix self;

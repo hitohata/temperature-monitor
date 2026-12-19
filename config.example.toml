@@ -17,12 +17,11 @@ host = "192.168.50.2"
 
 [sensors]
 cpu = true
-# smartctl = "smartctl"
 # hwmon_dir = "/sys/class/hwmon"
 # disk_by_id_dir = "/dev/disk/by-id"
+# block_dir = "/sys/class/block"
 
 # Repeat for each whole disk.
 # [[sensors.disks]]
 # id = "ata-EXAMPLE_SERIAL"
 # name = "Data HDD"
-# device_type = "sat"        # optional smartctl -d value
