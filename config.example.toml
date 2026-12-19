@@ -5,7 +5,7 @@ host = "192.168.50.2"
 # password_file = "/etc/temperature-monitor/mqtt-password"
 # password = "..."           # alternative to password_file
 # tls = true
-# ca_file = "/etc/ssl/certs/mqtt-ca.pem" # optional private CA; otherwise system trust
+# ca_file = "/etc/ssl/certs/mqtt-ca.pem" # private CA, optional
 # discovery_prefix = "homeassistant"
 # state_prefix = "temperature-monitor"
 # expire_after = 900
@@ -21,8 +21,8 @@ cpu = true
 # hwmon_dir = "/sys/class/hwmon"
 # disk_by_id_dir = "/dev/disk/by-id"
 
-# Repeat for each whole disk (ls -l /dev/disk/by-id/).
+# Repeat for each whole disk.
 # [[sensors.disks]]
 # id = "ata-EXAMPLE_SERIAL"
 # name = "Data HDD"
-# device_type = "sat"        # optional smartctl -d argument for USB bridges
+# device_type = "sat"        # optional smartctl -d value

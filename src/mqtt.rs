@@ -51,7 +51,7 @@ pub fn publish(
                         "no trusted system CA certificates found; configure mqtt.ca_file"
                     );
                 }
-                // The ring provider supports static Linux builds without a CMake dependency.
+                // Use ring for portable static builds.
                 #[allow(deprecated)]
                 let tls = rustls::ClientConfig::builder_with_provider(
                     rustls::crypto::ring::default_provider().into(),

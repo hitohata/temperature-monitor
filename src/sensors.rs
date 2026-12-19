@@ -51,7 +51,7 @@ fn cpu_chip(path: &Path) -> Result<Vec<Reading>> {
     if !matches!(driver, "coretemp" | "k10temp") {
         return Ok(Vec::new());
     }
-    // Resolve the stable parent device, skipping the dynamically assigned hwmon number.
+    // Skip the dynamic hwmon number.
     let canonical = path.canonicalize()?;
     let parent = canonical.parent().context("missing hwmon parent")?;
     let device = if parent.file_name().is_some_and(|name| name == "hwmon") {

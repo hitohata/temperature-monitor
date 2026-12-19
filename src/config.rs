@@ -87,7 +87,7 @@ impl Config {
     pub fn load(path: &std::path::Path) -> Result<Self> {
         let contents =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        // TOML errors can contain the source line (including a password).
+        // Avoid logging passwords from TOML errors.
         let config: Self = toml::from_str(&contents).map_err(|error| {
             let offset = error.span().map(|span| span.start).unwrap_or(0);
             let line = contents
