@@ -1,5 +1,5 @@
 use crate::config::{CpuSensors, Disk, DiskSensors};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::{fs, path::Path};
 
 pub struct Reading {

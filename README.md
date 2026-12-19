@@ -70,4 +70,4 @@ systemctl list-timers 'temperature-monitor-*'
 
 Enable the MQTT integration in Home Assistant. Discovery and state topics default to `homeassistant/sensor/+/+/config` and `temperature-monitor/+/+/state`. Temperature values expire after 15 minutes by default.
 
-For development, use `nix develop` and `cargo test --locked`.
+For development, use `nix develop` and `cargo test --locked`. Dependencies and build inputs are pinned in `Cargo.toml`, `Cargo.lock`, and `flake.lock`.

@@ -2,7 +2,7 @@ mod config;
 mod mqtt;
 mod sensors;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
@@ -35,7 +35,9 @@ fn run<S: DeserializeOwned + Default>(
     let config_path = match args.next() {
         None => PathBuf::from(format!("/etc/temperature-monitor/{kind}.toml")),
         Some(arg) if arg == "--help" || arg == "-h" => {
-            println!("Usage: temperature-monitor-{kind} [--config PATH]\nCollect {kind} temperatures and publish them using MQTT Discovery.");
+            println!(
+                "Usage: temperature-monitor-{kind} [--config PATH]\nCollect {kind} temperatures and publish them using MQTT Discovery."
+            );
             return Ok(());
         }
         Some(arg) if arg == "--version" => {
