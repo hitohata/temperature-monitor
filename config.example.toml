@@ -1,0 +1,28 @@
+[mqtt]
+host = "192.168.50.2"
+# port = 1883                # TLS enabled: defaults to 8883
+# username = "temperature-monitor"
+# password_file = "/etc/temperature-monitor/mqtt-password"
+# password = "..."           # alternative to password_file
+# tls = true
+# ca_file = "/etc/ssl/certs/mqtt-ca.pem" # optional private CA; otherwise system trust
+# discovery_prefix = "homeassistant"
+# state_prefix = "temperature-monitor"
+# expire_after = 900
+# timeout_seconds = 30
+
+[machine]
+# id = "nas-01"              # defaults to /etc/machine-id
+# name = "NAS"               # defaults to hostname
+
+[sensors]
+cpu = true
+# smartctl = "smartctl"
+# hwmon_dir = "/sys/class/hwmon"
+# disk_by_id_dir = "/dev/disk/by-id"
+
+# Repeat for each whole disk (ls -l /dev/disk/by-id/).
+# [[sensors.disks]]
+# id = "ata-EXAMPLE_SERIAL"
+# name = "Data HDD"
+# device_type = "sat"        # optional smartctl -d argument for USB bridges
