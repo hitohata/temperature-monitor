@@ -14,7 +14,7 @@
         src = lib.cleanSource self;
         cargoLock.lockFile = ./Cargo.lock;
         cargoBuildFlags = [ "--locked" "--bin" "temperature-monitor-${kind}" ];
-        cargoCheckFlags = [ "--locked" ];
+        cargoTestFlags = [ "--locked" ];
         doCheck = pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform;
       };
       distribution = pkgs: target: kind: package:
