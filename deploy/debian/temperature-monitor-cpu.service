@@ -1,0 +1,14 @@
+[Unit]
+Description=Publish CPU temperatures via MQTT
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/temperature-monitor-cpu --config /etc/temperature-monitor/cpu.toml
+TimeoutStartSec=4min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

@@ -1,0 +1,6 @@
+/target/
+/result
+/config.toml
+/cpu.toml
+/hdd.toml
+/result-*

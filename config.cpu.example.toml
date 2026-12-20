@@ -1,0 +1,19 @@
+[mqtt]
+host = "mqtt.example.local"
+# port = 1883                # TLS enabled: defaults to 8883
+# username = "temperature-monitor"
+# password_file = "/etc/temperature-monitor/mqtt-password"
+# password = "..."           # alternative to password_file
+# tls = true
+# ca_file = "/etc/ssl/certs/mqtt-ca.pem" # private CA, optional
+# discovery_prefix = "homeassistant"
+# state_prefix = "temperature-monitor"
+# expire_after = 900
+# timeout_seconds = 30
+
+[machine]
+# id = "nas-01"              # defaults to /etc/machine-id
+# name = "NAS"               # defaults to hostname
+
+[sensors]
+# hwmon_dir = "/sys/class/hwmon"
